@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="viewport-fit=cover, width=device-width, initial-scale=1.0" />
+  <title>v.0.26 Bill Management with OCR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Custom styles for the application */
+    body { direction: ltr; }
+    .rtl { direction: rtl; text-align: right; }
+    #loading { display: none; }
+    #loading.active { display: block; }
+    #copyFeedback { display: none; }
+    #copyFeedback.active { display: block; }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: left; }
+    th { background-color: #f3f4f6; }
+    .btn { 
+      display: inline-flex; align-items: center; justify-content: center; 
+      border-radius: 0.375rem; font-size: 0.875rem; font-weight: 500; 
+      padding: 0.5rem 1rem; cursor: pointer; 
+      transition: background-color 0.2s; 
+    }
+    .btn-primary { background-color: #2563eb; color: white; }
+    .btn-primary:hover:not(:disabled) { background-color: #1d4ed8; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background-color: #15803d; color: white; }
+    .btn-secondary:hover:not(:disabled) { background-color: #166534; }
+    .btn-accent { background-color: #d97706; color: white; }
+    .btn-accent:hover:not(:disabled) { background-color: #b45309; }
+    .btn-copy { background-color: #6b7280; color: white; }
+    .btn-copy:hover:not(:disabled) { background-color: #4b5563; }
+    .btn-search { background-color: #db2777; color: white; }
+    .btn-search:hover:not(:disabled) { background-color: #be185d; }
+    .btn-tab { background-color: #e5e7eb; color: black; }
+    .btn-tab:hover:not(:disabled) { background-color: #d1d5db; }
+    .btn-tab.active { background-color: #2563eb; color: white; }
+    .input { 
+      width: 100%; border: 1px solid #d1d5db; border-radius: 0.375rem; 
+      padding: 0.5rem 0.75rem; font-size: 0.875rem; 
+      outline: none; transition: ring 0.2s; 
+    }
+    .input:focus { ring: 2px solid #2563eb; }
+    .textarea { 
+      width: 100%; border: 1px solid #d1d5db; border-radius: 0.375rem; 
+      padding: 0.5rem 0.75rem; font-size: 0.875rem; 
+      outline: none; transition: ring 0.2s; 
+    }
+    .textarea:focus { ring: 2px solid #2563eb; }
+    .label { display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.25rem; }
+    .select { 
+      width: 100%; border: 1px solid #d1d5db; border-radius: 0.375rem; 
+      padding: 0.5rem 0.75rem; font-size: 0.875rem; 
+      background-color: white; outline: none; 
+    }
+    .text-region {
+      position: absolute; border: 1px solid #2563eb; background: rgba(37, 99, 235, 0.2);
+      cursor: pointer; transition: background 0.2s;
+    }
+    .text-region:hover { background: rgba(37, 99, 235, 0.4); }
+    .thumbnail { max-width: 50px; max-height: 50px; object-fit: cover; }
+    mark { background-color: #fef08a; color: black; } /* Highlight style similar to Chrome */
+    #addBillSection { display: block; }
+    #searchBillsSection { display: none; }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+  <div class="max-w-5xl mx-auto p-6">
+    <div class="flex justify-between mb-4">
+      <h1 class="text-2xl font-bold" id="heading">Bill Management</h1>
+      <button onclick="toggleLanguage()" class="btn btn-primary" id="langBtn" aria-label="Toggle language">اردو</button>
+    </div>
+
+    <!-- Section Toggle Buttons -->
+    <div class="flex gap-2 mb-4">
+      <button onclick="toggleSection('add')" class="btn btn-tab active" id="addBillBtn" aria-label="Show add bill section">Add Bill</button>
+      <button onclick="toggleSection('search')" class="btn btn-tab" id="searchBillsBtn" aria-label="Show search bills section">Search Bills</button>
+    </div>
+
+    <div class="bg-white p-6 rounded-lg shadow-md">
+      <!-- Add Bill Section -->
+      <div id="addBillSection">
+        <!-- File Upload and OCR Language Selection -->
+        <div class="flex gap-4 mb-4">
+          <div>
+            <label for="billImage" class="label" id="imageLabel">Upload Bill Image</label>
+            <input type="file" id="billImage" accept="image/*" class="input" onchange="previewImage(event)" aria-label="Upload bill image" />
+          </div>
+          <div>
+            <label for="ocrLanguage" class="label" id="ocrLangLabel">OCR Language</label>
+            <select id="ocrLanguage" class="select" aria-label="Select OCR language">
+              <option value="eng">English</option>
+              <option value="urd">Urdu</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Image Preview -->
+        <div class="mt-4 relative">
+          <h2 class="font-bold mb-2" id="previewHeading">Image Preview</h2>
+          <div id="imageContainer" style="position: relative; display: inline-block;">
+            <img id="imagePreview" class="max-auto" alt="Bill image preview" />
+            <div id="textRegions"></div>
+          </div>
+        </div>
+
+        <!-- Extracted Text Output -->
+        <div class="mb-4">
+          <div class="flex justify-between items-center">
+            <label for="ocrTextOutput" class="label" id="ocrOutputLabel">Extracted Text (Editable)</label>
+            <button onclick="copyOcrText()" class="btn btn-copy" id="copyBtn" aria-label="Copy extracted text">Copy Text</button>
+          </div>
+          <textarea id="ocrTextOutput" rows="6" class="textarea font-mono text-sm" placeholder="Extracted text will appear here..." aria-label="Extracted text"></textarea>
+          <div id="copyFeedback" class="text-green-600 text-sm mt-1">Copied!</div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex gap-2 mb-4">
+          <button onclick="extractTextFromImage()" class="btn btn-secondary" id="extractBtn" aria-label="Extract text from image">🧠 Extract Text</button>
+          <button onclick="processExtractedText()" class="btn btn-accent" aria-label="Process extracted text">🔍 Process Extracted Text</button>
+          <button onclick="searchWithGoogle()" class="btn btn-search" id="searchBtn" aria-label="Search with Google">🔎 Search with Google</button>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="loading" class="text-center text-gray-600 mb-4">Processing...</div>
+
+        <!-- Bill Input Fields -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div>
+            <label for="billDate" class="label" id="dateLabel">Date</label>
+            <input type="date" id="billDate" class="input" aria-label="Bill date" />
+          </div>
+          <div>
+            <label for="companyName" class="label" id="companyLabel">Company Name</label>
+            <input type="text" id="companyName" class="input" aria-label="Company name" />
+          </div>
+          <div>
+            <label for="itemName" class="label" id="itemLabel">Item Name</label>
+            <input type="text" id="itemName" class="input" aria-label="Item name" />
+          </div>
+          <div>
+            <label for="amount" class="label" id="amountLabel">Total Amount</label>
+            <input type="text" id="amount" class="input" aria-label="Total amount" />
+          </div>
+        </div>
+
+        <!-- Add Bill Button -->
+        <button onclick="addBill()" class="btn btn-primary" id="addBtn" aria-label="Add bill">Add Bill</button>
+      </div>
+
+      <!-- Search Bills Section -->
+      <div id="searchBillsSection">
+        <div class="mb-4">
+          <label for="searchBills" class="label" id="searchLabel">Search Bills</label>
+          <input type="text" id="searchBills" class="input" placeholder="Search by image, date, company, item, or amount..." aria-label="Search bills" oninput="searchBills()" />
+        </div>
+        <table class="w-full">
+          <thead>
+            <tr>
+              <th id="tableImage">Image</th>
+              <th id="tableDate">Date</th>
+              <th id="tableCompany">Company</th>
+              <th id="tableItem">Item</th>
+              <th id="tableAmount">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="billsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // State and labels for bilingual support (English and Urdu)
+    let currentLanguage = 'en';
+    let textRegionsData = [];
+
+    const labels = {
+      en: {
+        heading: 'Bill Management',
+        langBtn: 'اردو',
+        addBillBtn: 'Add Bill',
+        searchBillsBtn: 'Search Bills',
+        imageLabel: 'Upload Bill Image',
+        ocrLangLabel: 'OCR Language',
+        dateLabel: 'Date',
+        companyLabel: 'Company Name',
+        itemLabel: 'Item Name',
+        amountLabel: 'Total Amount',
+        addBtn: 'Add Bill',
+        copyBtn: 'Copy Text',
+        searchBtn: 'Search with Google',
+        previewHeading: 'Image Preview',
+        ocrOutputLabel: 'Extracted Text (Editable)',
+        billsHeading: 'Saved Bills',
+        searchLabel: 'Search Bills',
+        searchPlaceholder: 'Search by image, date, company, item, or amount...',
+        tableImage: 'Image',
+        tableDate: 'Date',
+        tableCompany: 'Company',
+        tableItem: 'Item',
+        tableAmount: 'Amount',
+        extractText: 'Extract Text',
+        extracting: 'Extracting...',
+        processText: 'Process Extracted Text',
+        processing: 'Processing...',
+        uploadFirst: 'Please upload a bill image first.',
+        fileTooLarge: 'File too large. Please upload an image under 5MB.',
+        imageStorageWarning: 'Image is large and may exceed localStorage limits. Consider using a smaller image.',
+        ocrFailed: 'OCR failed',
+        noText: 'No text found to process.',
+        fillFields: 'Please fill all fields.',
+        invalidAmount: 'Invalid amount format.',
+        billAdded: 'Bill added successfully!',
+        copied: 'Copied!',
+        searchFailed: 'Failed to search with Google'
+      },
+      ur: {
+        heading: 'بل مینجمنٹ',
+        langBtn: 'English',
+        addBillBtn: 'بل شامل کریں',
+        searchBillsBtn: 'بل تلاش کریں',
+        imageLabel: 'بل کی تصویر اپ لوڈ کریں',
+        ocrLangLabel: 'او سی آر زبان',
+        dateLabel: 'تاریخ',
+        companyLabel: 'کمپنی کا نام',
+        itemLabel: 'آئٹم کا نام',
+        amountLabel: 'کل رقم',
+        addBtn: 'بل شامل کریں',
+        copyBtn: 'متن کاپی کریں',
+        searchBtn: 'گوگل کے ساتھ تلاش کریں',
+        previewHeading: 'تصویر کا پیش نظارہ',
+        ocrOutputLabel: 'نکالا گیا متن (ترمیم کے قابل)',
+        billsHeading: 'محفوظ شدہ بل',
+        searchLabel: 'بل تلاش کریں',
+        searchPlaceholder: 'تصویر، تاریخ، کمپنی، آئٹم یا رقم کے ذریعے تلاش کریں...',
+        tableImage: 'تصویر',
+        tableDate: 'تاریخ',
+        tableCompany: 'کمپنی',
+        tableItem: 'آئٹم',
+        tableAmount: 'رقم',
+        extractText: 'متن نکالیں',
+        extracting: 'نکال رہا ہے...',
+        processText: 'نکالے گئے متن پر عمل کریں',
+        processing: 'پروسس ہو رہا ہے...',
+        uploadFirst: 'براہ کرم پہلے بل کی تصویر اپ لوڈ کریں۔',
+        fileTooLarge: 'فائل بہت بڑی ہے۔ براہ کرم 5MB سے کم تصویر اپ لوڈ کریں۔',
+        imageStorageWarning: 'تصویر بڑی ہے اور لوکل اسٹوریج کی حد سے تجاوز کر سکتی ہے۔ براہ کرم چھوٹی تصویر استعمال کریں۔',
+        ocrFailed: 'او سی آر ناکام',
+        noText: 'پہلے متن نکالیں۔',
+        fillFields: 'براہ کرم تمام فیلڈز پُر کریں۔',
+        invalidAmount: 'رقم کا فارمیٹ غلط ہے۔',
+        billAdded: 'بل کامیابی سے شامل ہوگیا!',
+        copied: 'کاپی ہوگیا!',
+        searchFailed: 'گوگل کے ساتھ تلاش ناکام'
+      }
+    };
+
+    // Toggle between sections (add or search)
+    function toggleSection(section) {
+      const addSection = document.getElementById('addBillSection');
+      const searchSection = document.getElementById('searchBillsSection');
+      const addBtn = document.getElementById('addBillBtn');
+      const searchBtn = document.getElementById('searchBillsBtn');
+
+      if (section === 'add') {
+        addSection.style.display = 'block';
+        searchSection.style.display = 'none';
+        addBtn.classList.add('active');
+        searchBtn.classList.remove('active');
+      } else {
+        addSection.style.display = 'none';
+        searchSection.style.display = 'block';
+        addBtn.classList.remove('active');
+        searchBtn.classList.add('active');
+        renderBills(); // Ensure table is rendered when switching to search
+      }
+    }
+
+    // Toggle between English and Urdu
+    function toggleLanguage() {
+      currentLanguage = currentLanguage === 'en' ? 'ur' : 'en';
+      const l = labels[currentLanguage];
+      document.getElementById('heading').innerText = l.heading;
+      document.getElementById('langBtn').innerText = l.langBtn;
+      document.getElementById('addBillBtn').innerText = l.addBillBtn;
+      document.getElementById('searchBillsBtn').innerText = l.searchBillsBtn;
+      document.getElementById('imageLabel').innerText = l.imageLabel;
+      document.getElementById('ocrLangLabel').innerText = l.ocrLangLabel;
+      document.getElementById('dateLabel').innerText = l.dateLabel;
+      document.getElementById('companyLabel').innerText = l.companyLabel;
+      document.getElementById('itemLabel').innerText = l.itemLabel;
+      document.getElementById('amountLabel').innerText = l.amountLabel;
+      document.getElementById('addBtn').innerText = l.addBtn;
+      document.getElementById('copyBtn').innerText = l.copyBtn;
+      document.getElementById('searchBtn').innerText = l.searchBtn;
+      document.getElementById('previewHeading').innerText = l.previewHeading;
+      document.getElementById('ocrOutputLabel').innerText = l.ocrOutputLabel;
+      document.getElementById('searchLabel').innerText = l.searchLabel;
+      document.getElementById('searchBills').placeholder = l.searchPlaceholder;
+      document.getElementById('tableImage').innerText = l.tableImage;
+      document.getElementById('tableDate').innerText = l.tableDate;
+      document.getElementById('tableCompany').innerText = l.tableCompany;
+      document.getElementById('tableItem').innerText = l.tableItem;
+      document.getElementById('tableAmount').innerText = l.tableAmount;
+      document.getElementById('extractBtn').innerText = '🧠 ' + l.extractText;
+      document.body.classList.toggle('rtl', currentLanguage === 'ur');
+      renderBills();
+    }
+
+    // Preview uploaded image
+    function previewImage(event) {
+      const reader = new FileReader();
+      reader.onload = function () {
+        document.getElementById('imagePreview').src = reader.result;
+        document.getElementById('textRegions').innerHTML = ''; // Clear previous regions
+        textRegionsData = [];
+      };
+      reader.readAsDataURL(event.target.files[0]);
+    }
+
+    // Extract text from image using OCR.Space API
+    async function extractTextFromImage() {
+      const fileInput = document.getElementById('billImage');
+      if (fileInput.files.length === 0) return alert(labels[currentLanguage].uploadFirst);
+
+      const extractButton = document.getElementById('extractBtn');
+      extractButton.disabled = true;
+      extractButton.innerText = labels[currentLanguage].extracting;
+      document.getElementById('loading').classList.add('active');
+
+      try {
+        const file = fileInput.files[0];
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error(labels[currentLanguage].fileTooLarge);
+        }
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('language', document.getElementById('ocrLanguage').value);
+        formData.append('isOverlayRequired', true);
+        formData.append('apikey', 'K83974795488957'); // OCR.Space API key
+
+        const response = await fetch('https://api.ocr.space/parse/image', {
+          method: 'POST',
+          body: formData
+        });
+        const result = await response.json();
+        if (result.IsErroredOnProcessing) {
+          throw new Error(result.ErrorMessage.join(', '));
+        }
+        const text = result.ParsedResults[0]?.ParsedText || '';
+        document.getElementById('ocrTextOutput').value = text;
+
+        textRegionsData = result.ParsedResults[0]?.TextOverlay?.Lines || [];
+        renderTextRegions();
+      } catch (err) {
+        console.error(err);
+        alert(`❌ ${labels[currentLanguage].ocrFailed}: ${err.message}`);
+      } finally {
+        extractButton.disabled = false;
+        extractButton.innerText = '🧠 ' + labels[currentLanguage].extractText;
+        document.getElementById('loading').classList.remove('active');
+      }
+    }
+
+    // Search image with Google Lens
+    function searchWithGoogle() {
+      const fileInput = document.getElementById('billImage');
+      if (fileInput.files.length === 0) return alert(labels[currentLanguage].uploadFirst);
+
+      const file = fileInput.files[0];
+      const reader = new FileReader();
+      reader.onload = function () {
+        const dataUrl = reader.result;
+        try {
+          const googleAppUrl = 'google://lens';
+          window.location.href = googleAppUrl;
+          setTimeout(() => {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = 'https://www.google.com/?olud';
+            form.target = '_blank';
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'encoded_image';
+            input.value = dataUrl.split(',')[1];
+            form.appendChild(input);
+            document.body.appendChild(form);
+            form.submit();
+          }, 1000);
+        } catch (err) {
+          console.error(err);
+          alert(`❌ ${labels[currentLanguage].searchFailed}: ${err.message}`);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Render OCR text regions on image
+    function renderTextRegions() {
+      const image = document.getElementById('imagePreview');
+      const container = document.getElementById('textRegions');
+      container.innerHTML = '';
+
+      if (!image.complete || !image.naturalWidth) return;
+
+      const displayedWidth = image.width;
+      const displayedHeight = image.height;
+      const naturalWidth = image.naturalWidth;
+      const naturalHeight = image.naturalHeight;
+      const scaleX = displayedWidth / naturalWidth;
+      const scaleY = displayedHeight / naturalHeight;
+
+      textRegionsData.forEach((line, index) => {
+        const words = line.Words || [];
+        words.forEach(word => {
+          const box = {
+            left: word.Left * scaleX,
+            top: word.Top * scaleY,
+            width: word.Width * scaleX,
+            height: word.Height * scaleY,
+            text: word.WordText
+          };
+          const region = document.createElement('div');
+          region.className = 'text-region';
+          region.style.left = `${box.left}px`;
+          region.style.top = `${box.top}px`;
+          region.style.width = `${box.width}px`;
+          region.style.height = `${box.height}px`;
+          region.title = box.text;
+          region.onclick = () => copyTextRegion(box.text);
+          container.appendChild(region);
+        });
+      });
+    }
+
+    // Copy text from a specific region
+    function copyTextRegion(text) {
+      navigator.clipboard.writeText(text).then(() => {
+        const feedback = document.getElementById('copyFeedback');
+        feedback.innerText = labels[currentLanguage].copied;
+        feedback.classList.add('active');
+        setTimeout(() => feedback.classList.remove('active'), 2000);
+      }).catch(err => {
+        console.error(err);
+        alert(`Failed to copy text: ${err.message}`);
+      });
+    }
+
+    // Copy all extracted text
+    function copyOcrText() {
+      const text = document.getElementById('ocrTextOutput').value;
+      if (!text.trim()) {
+        alert(labels[currentLanguage].noText);
+        return;
+      }
+      navigator.clipboard.writeText(text).then(() => {
+        const feedback = document.getElementById('copyFeedback');
+        feedback.innerText = labels[currentLanguage].copied;
+        feedback.classList.add('active');
+        setTimeout(() => feedback.classList.remove('active'), 2000);
+      }).catch(err => {
+        console.error(err);
+        alert(`Failed to copy text: ${err.message}`);
+      });
+    }
+
+    // Process extracted text to populate input fields
+    function processExtractedText() {
+      const text = document.getElementById('ocrTextOutput').value;
+      if (!text.trim()) {
+        alert(labels[currentLanguage].noText);
+        return;
+      }
+      document.getElementById('companyName').value = guessCompanyName(text);
+      document.getElementById('itemName').value = guessItem(text);
+      document.getElementById('amount').value = guessAmount(text);
+      document.getElementById('billDate').value = guessDate(text);
+    }
+
+    // Guess company name (first line of text)
+    function guessCompanyName(text) {
+      const lines = text.split('\n').filter(line => line.trim());
+      return lines.length > 0 ? lines[0] : '';
+    }
+
+    // Guess item name
+    function guessItem(text) {
+      const match = text.match(/(?:Item|آئٹم|item|آیتم):\s*(.*)/i);
+      return match ? match[1] : '';
+    }
+
+    // Guess total amount
+    function guessAmount(text) {
+      const match = text.match(/(?:Total|کل|total|ٹوٹل)\s*[:\-\s]?\s*([\d,]+(\.\d{1,2})?)/i);
+      return match ? match[1] : '';
+    }
+
+    // Guess date
+    function guessDate(text) {
+      const dateRegex = /\b(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})\b/;
+      const match = text.match(dateRegex);
+      if (match) {
+        const date = new Date(match[1]);
+        return isNaN(date) ? new Date().toISOString().substring(0, 10) : date.toISOString().substring(0, 10);
+      }
+      return new Date().toISOString().substring(0, 10);
+    }
+
+    // Add bill to local storage with image
+    function addBill() {
+      const billDate = document.getElementById('billDate').value;
+      const companyName = document.getElementById('companyName').value;
+      const itemName = document.getElementById('itemName').value;
+      const amount = document.getElementById('amount').value;
+      const fileInput = document.getElementById('billImage');
+
+      if (!billDate || !companyName || !itemName || !amount) {
+        alert(labels[currentLanguage].fillFields);
+        return;
+      }
+      if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+        alert(labels[currentLanguage].invalidAmount);
+        return;
+      }
+      if (fileInput.files.length === 0) {
+        alert(labels[currentLanguage].uploadFirst);
+        return;
+      }
+
+      const file = fileInput.files[0];
+      const reader = new FileReader();
+      reader.onload = function () {
+        const imageData = reader.result;
+        // Warn if image is large (e.g., >1MB, as Base64 increases size by ~33%)
+        if (file.size > 1024 * 1024) {
+          alert(labels[currentLanguage].imageStorageWarning);
+        }
+        const bill = { date: billDate, company: companyName, item: itemName, amount, image: imageData };
+        let bills = JSON.parse(localStorage.getItem('bills') || '[]');
+        bills.push(bill);
+        try {
+          localStorage.setItem('bills', JSON.stringify(bills));
+          renderBills();
+          alert(labels[currentLanguage].billAdded);
+        } catch (err) {
+          console.error(err);
+          alert(`Failed to save bill: localStorage quota exceeded. Try a smaller image.`);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Highlight text in a string based on query
+    function highlightText(text, query) {
+      if (!query || !text) return text;
+      const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+      return text.replace(regex, '<mark>$1</mark>');
+    }
+
+    // Search bills by Image, Date, Company, Item, or Amount
+    function searchBills() {
+      const query = document.getElementById('searchBills').value.toLowerCase().trim();
+      const bills = JSON.parse(localStorage.getItem('bills') || '[]');
+      let filteredBills = bills;
+
+      if (query) {
+        filteredBills = bills.filter(bill => {
+          const hasImage = bill.image ? 'image' : 'no image';
+          return (
+            hasImage.toLowerCase().includes(query) ||
+            bill.date.toLowerCase().includes(query) ||
+            bill.company.toLowerCase().includes(query) ||
+            bill.item.toLowerCase().includes(query) ||
+            bill.amount.toLowerCase().includes(query)
+          );
+        });
+      }
+
+      renderBills(filteredBills, query);
+    }
+
+    // Render saved bills in table with clickable image thumbnails and highlighted text
+    function renderBills(filteredBills = null, query = '') {
+      const bills = filteredBills || JSON.parse(localStorage.getItem('bills') || '[]');
+      const tbody = document.getElementById('billsTable');
+      tbody.innerHTML = '';
+      bills.forEach(bill => {
+        const imageCell = bill.image 
+          ? `<td><a href="${bill.image}" target="_blank" aria-label="Open full bill image in new tab"><img src="${bill.image}" class="thumbnail" alt="Bill thumbnail" /></a></td>` 
+          : '<td>No Image</td>';
+        const row = `<tr>${imageCell}<td>${highlightText(bill.date, query)}</td><td>${highlightText(bill.company, query)}</td><td>${highlightText(bill.item, query)}</td><td>${highlightText(bill.amount, query)}</td></tr>`;
+        tbody.innerHTML += row;
+      });
+    }
+
+    // Initialize saved bills on page load
+    renderBills();
+  </script>
+</body>
+</html>
